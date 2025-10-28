@@ -1,0 +1,144 @@
+---
+- name: Deploy Observability and Storage Stack to GKE
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - group_vars/all.yml
+
+  tasks:
+    - name: Ensure kubectl is configured
+      command: kubectl cluster-info
+      register: kubectl_check
+      changed_when: false
+
+    - name: Ensure monitoring namespace exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ namespace }}"
+
+    - name: Add Prometheus Helm repository
+      kubernetes.core.helm_repository:
+        name: prometheus-community
+        repo_url: "https://prometheus-community.github.io/helm-charts"
+
+    - name: Add Grafana Helm repository
+      kubernetes.core.helm_repository:
+        name: grafana
+        repo_url: "https://grafana.github.io/helm-charts"
+
+    - name: Add Rook (Ceph) Helm repository
+      kubernetes.core.helm_repository:
+        name: rook-release
+        repo_url: "https://charts.rook.io/release"
+
+    - name: Deploy Prometheus with Helm
+      kubernetes.core.helm:
+        kubeconfig: "{{ kubeconfig }}"
+        name: prometheus
+        chart_ref: prometheus-community/kube-prometheus-stack
+        chart_version: "{{ prometheus_chart_version }}"
+        release_namespace: "{{ namespace }}"
+        values:
+          prometheus:
+            prometheusSpec:
+              storageSpec:
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: standard
+                    accessModes: ["ReadWriteOnce"]
+                    resources:
+                      requests:
+                        storage: 10Gi
+              retention: 15d
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 1000Mi
+                limits:
+                  cpu: 1000m
+                  memory: 2000Mi
+          alertmanager:
+            enabled: true
+            alertmanagerSpec:
+              storage:
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: standard
+                    accessModes: ["ReadWriteOnce"]
+                    resources:
+                      requests:
+                        storage: 2Gi
+          nodeExporter:
+            enabled: true
+          pushgateway:
+            enabled: false
+
+    - name: Deploy Grafana with Helm
+      kubernetes.core.helm:
+        kubeconfig: "{{ kubeconfig }}"
+        name: grafana
+        chart_ref: grafana/grafana
+        chart_version: "{{ grafana_chart_version }}"
+        release_namespace: "{{ namespace }}"
+        values:
+          adminPassword: admin
+          service:
+            type: LoadBalancer
+            port: 3000
+          persistence:
+            enabled: true
+            storageClassName: standard
+            accessModes: ["ReadWriteOnce"]
+            size: 5Gi
+          datasources:
+            datasources.yaml:
+              apiVersion: 1
+              datasources:
+              - name: Prometheus
+                type: prometheus
+                url: http://prometheus-kube-prometheus-prometheus.{{ namespace }}.svc.cluster.local:9090
+                access: proxy
+                isDefault: true
+
+    - name: Deploy Rook-Ceph Operator
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          - "{{ lookup('url', 'https://raw.githubusercontent.com/rook/rook/release-{{ rook_ceph_chart_version.split(\".\")[0] }}.{{ rook_ceph_chart_version.split(\".\")[1] }}/deploy/examples/common.yaml', split_lines=False) }}"
+          - "{{ lookup('url', 'https://raw.githubusercontent.com/rook/rook/release-{{ rook_ceph_chart_version.split(\".\")[0] }}.{{ rook_ceph_chart_version.split(\".\")[1] }}/deploy/examples/crds.yaml', split_lines=False) }}"
+          - "{{ lookup('url', 'https://raw.githubusercontent.com/rook/rook/release-{{ rook_ceph_chart_version.split(\".\")[0] }}.{{ rook_ceph_chart_version.split(\".\")[1] }}/deploy/examples/operator.yaml', split_lines=False) }}"
+
+    - name: Create Rook-Ceph Cluster
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          - "{{ lookup('template', 'templates/ceph-cluster.yml.j2') | from_yaml }}"
+
+    - name: Deploy Sample Application
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          - "{{ lookup('template', 'templates/sample-app.yml.j2') | from_yaml_all | list }}"
+
+    - name: Deploy Karpenter
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          - "{{ lookup('template', 'templates/karpenter.yml.j2') | from_yaml_all | list }}"
+
+    - name: Deploy HashiCorp Vault
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          - "{{ lookup('template', 'templates/vault.yml.j2') | from_yaml_all | list }}"

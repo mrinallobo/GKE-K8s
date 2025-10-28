@@ -1,0 +1,63 @@
+cephClusterSpec:
+  cephVersion:
+    image: quay.io/ceph/ceph:v17.2.5
+  dataDirHostPath: /var/lib/rook
+  skipUpgradeChecks: false
+  continueUpgradeAfterChecksEvenIfNotHealthy: false
+  waitTimeoutForHealthyOSDInMinutes: 10
+  storage:
+    useAllNodes: true
+    useAllDevices: true
+    deviceFilter: ""
+    config:
+      osdsPerDevice: "1"
+  monitoring:
+    enabled: true
+  network:
+    provider: host
+  resources:
+    mgr:
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+    mon:
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+    osd:
+      limits:
+        cpu: "500m"
+        memory: "2Gi"
+      requests:
+        cpu: "500m"
+        memory: "2Gi"
+
+cephBlockPools:
+  - name: replicapool
+    replicated:
+      size: 3
+    parameters:
+      compression_mode: aggressive
+      pg_num: "128"
+      pgp_num: "128"
+
+cephFileSystems:
+  - name: myfs
+    spec:
+      metadataPool:
+        replicated:
+          size: 3
+      dataPools:
+        - replicated:
+            size: 3
+          parameters:
+            compression_mode: aggressive
+      metadataServer:
+        activeCount: 1
+        activeStandby: true

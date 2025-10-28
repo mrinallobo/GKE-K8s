@@ -1,0 +1,22 @@
+apiVersion: karpenter.sh/v1beta1
+kind: Provisioner
+metadata:
+  name: default
+spec:
+  requirements:
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["amd64"]
+    - key: kubernetes.io/os
+      operator: In
+      values: ["linux"]
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot", "on-demand"]
+    - key: cloud.google.com/machine-family
+      operator: In
+      values: ["e2", "n2", "n2d"]
+  providerRef:
+    name: gke-default
+  ttlSecondsAfterEmpty: 30
+  ttlSecondsUntilExpired: 86400

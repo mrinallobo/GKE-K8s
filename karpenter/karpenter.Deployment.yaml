@@ -1,0 +1,16 @@
+apiVersion: karpenter.k8s.gcp/v1beta1
+kind: GCPNodeTemplate
+metadata:
+  name: gke-default
+spec:
+  subnetSelector:
+    karpenter.sh/discovery: "gke-dev"
+  securityPolicySelector:
+    karpenter.sh/discovery: "gke-dev"
+  projectID: "hw33g"
+  serviceAccount:
+    name: "karpenter-node-sa"
+    scopes:
+    - "https://www.googleapis.com/auth/cloud-platform"
+  tags:
+    karpenter.sh/discovery: "gke-dev"
